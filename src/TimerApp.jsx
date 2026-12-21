@@ -1620,14 +1620,22 @@ function LabLinkCard() {
       const body = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(body.error || 'つなげませんでした。コードを確認してください。')
       localStorage.setItem(LAB_TOKEN_KEY, body.token)
+      // 取り込みに同意した名簿に自分を載せる。ここに載っている人の分しかラボには渡らない。
+      // 失敗しても結びつけ自体は成立しているので、画面は進める（次に押したときに入る）。
+      const uid = data?.session?.user?.id
+      if (uid) await supabase.from('lab_links').upsert({ user_id: uid }).then(() => {}, () => {})
       setLinked(true); setCode(''); setMessage({ kind: 'ok', text: '伊東ゼミ Virtual Lab とつながりました。' })
     } catch (err) {
       setMessage({ kind: 'error', text: err.message || 'つなげませんでした。' })
     } finally { setBusy(false) }
   }
 
-  const unlink = () => {
+  const unlink = async () => {
     localStorage.removeItem(LAB_TOKEN_KEY)
+    // 同意の取り消し。これを消すと、ラボからは以後いっさい読めなくなる。
+    const { data } = await supabase.auth.getSession()
+    const uid = data?.session?.user?.id
+    if (uid) await supabase.from('lab_links').delete().eq('user_id', uid).then(() => {}, () => {})
     setLinked(false)
     setMessage({ kind: 'ok', text: 'この端末の連携情報を消しました。ラボ側の解除はラボの画面から行ってください。' })
   }
