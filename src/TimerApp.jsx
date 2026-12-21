@@ -1611,7 +1611,9 @@ function LabLinkCard() {
       const { data } = await supabase.auth.getSession()
       const uid = data?.session?.user?.id
       if (!uid || cancelled) return
-      await supabase.from('lab_links').upsert({ user_id: uid }).then(() => {}, () => {})
+      const { error: consentError } = await supabase.from('lab_links')
+        .upsert({ user_id: uid }, { ignoreDuplicates: true })
+      if (consentError && !cancelled) setMessage({ kind: 'error', text: '取り込みの同意を保存できませんでした: ' + consentError.message })
     })()
     return () => { cancelled = true }
   }, [linked])
@@ -1637,7 +1639,11 @@ function LabLinkCard() {
       // 取り込みに同意した名簿に自分を載せる。ここに載っている人の分しかラボには渡らない。
       // 失敗しても結びつけ自体は成立しているので、画面は進める（次に押したときに入る）。
       const uid = data?.session?.user?.id
-      if (uid) await supabase.from('lab_links').upsert({ user_id: uid }).then(() => {}, () => {})
+      if (uid) {
+        const { error: consentError } = await supabase.from('lab_links')
+          .upsert({ user_id: uid }, { ignoreDuplicates: true })
+        if (consentError) throw new Error('つながりましたが、取り込みの同意を保存できませんでした: ' + consentError.message)
+      }
       setLinked(true); setCode(''); setMessage({ kind: 'ok', text: '伊東ゼミ Virtual Lab とつながりました。' })
     } catch (err) {
       setMessage({ kind: 'error', text: err.message || 'つなげませんでした。' })
@@ -1649,7 +1655,10 @@ function LabLinkCard() {
     // 同意の取り消し。これを消すと、ラボからは以後いっさい読めなくなる。
     const { data } = await supabase.auth.getSession()
     const uid = data?.session?.user?.id
-    if (uid) await supabase.from('lab_links').delete().eq('user_id', uid).then(() => {}, () => {})
+    if (uid) {
+      const { error: consentError } = await supabase.from('lab_links').delete().eq('user_id', uid)
+      if (consentError) { setMessage({ kind: 'error', text: '同意の取り消しに失敗しました: ' + consentError.message }); return }
+    }
     setLinked(false)
     setMessage({ kind: 'ok', text: 'この端末の連携情報を消しました。ラボ側の解除はラボの画面から行ってください。' })
   }
