@@ -419,6 +419,33 @@ export default function TimerApp({ user, profile, isAdmin = false, onProfileChan
     }))
   }, [status, mode, sessionStart, elapsed, pomodoroLeft, phase, accumulatedWork])
 
+  // 計測中だけ、伊東ゼミ Virtual Lab に「いま研究しています」と知らせる（本人が設定で入にしたときだけ有効）。
+  // 送るのは連携トークンと running だけで、研究時間そのものは送らない。時間はラボが Supabase から取り込む。
+  // 連携していない、またはラボ側で自動着席が切なら、ラボは何もしないで返す。
+  const labToldRef = useRef(false)
+  useEffect(() => {
+    const token = localStorage.getItem(LAB_TOKEN_KEY)
+    if (!LAB_URL || !token) return
+    const tell = (running) => {
+      fetch(LAB_URL + '/api/timer/presence', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token, running }),
+        keepalive: !running,
+      }).catch(() => {})
+    }
+    if (status === 'running') {
+      labToldRef.current = true
+      tell(true)
+      // ラボ側の在室は7分で切れるので、その半分の間隔で知らせ続ける。
+      const id = setInterval(() => tell(true), 3 * 60000)
+      const leave = () => { if (labToldRef.current) { labToldRef.current = false; tell(false) } }
+      window.addEventListener('pagehide', leave)
+      return () => { clearInterval(id); window.removeEventListener('pagehide', leave) }
+    }
+    if (labToldRef.current) { labToldRef.current = false; tell(false) }
+  }, [status])
+
   // Warn before unloading while timer is active
   useEffect(() => {
     const handler = (e) => {
