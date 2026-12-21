@@ -1602,6 +1602,20 @@ function LabLinkCard() {
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState(null) // {kind:'ok'|'error', text}
 
+  // すでに結びついている人も、同意の名簿に載っていなければここで載せる。
+  // （名簿への登録はあとから足した仕組みなので、繋ぎ直さなくても済むようにする）
+  useEffect(() => {
+    if (!LAB_URL || !localStorage.getItem(LAB_TOKEN_KEY)) return
+    let cancelled = false
+    ;(async () => {
+      const { data } = await supabase.auth.getSession()
+      const uid = data?.session?.user?.id
+      if (!uid || cancelled) return
+      await supabase.from('lab_links').upsert({ user_id: uid }).then(() => {}, () => {})
+    })()
+    return () => { cancelled = true }
+  }, [linked])
+
   if (!LAB_URL) return null
 
   const submit = async (e) => {
