@@ -999,6 +999,7 @@ export default function TimerApp({ user, profile, isAdmin = false, onProfileChan
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           <SettingsCard user={user} profile={profile} onProfileSaved={onProfileChange} />
           <PostCard user={user} profile={profile} />
+          <LabLinkCard />
           <EditCard
             sessions={sessions}
             onDelete={handleDeleteSession}
@@ -1559,6 +1560,90 @@ function Btn({ children, onClick, color, outline }) {
     >
       {children}
     </button>
+  )
+}
+
+// 伊東ゼミ Virtual Lab との連携。ラボの画面で出したワンタイムコードをここに貼ると結びつく。
+// 送るのはコードと、Supabase が発行した自分のアクセストークンだけ。パスワードは扱わない。
+// 結びつくとラボから「連携トークン」が返り、以後ラボへ話しかけるときの身分証として保存する。
+const LAB_URL = import.meta.env.VITE_LAB_URL || ''
+const LAB_TOKEN_KEY = 'research-timer-lab-token'
+
+function LabLinkCard() {
+  const [code, setCode] = useState('')
+  const [linked, setLinked] = useState(() => !!localStorage.getItem(LAB_TOKEN_KEY))
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState(null) // {kind:'ok'|'error', text}
+
+  if (!LAB_URL) return null
+
+  const submit = async (e) => {
+    e.preventDefault()
+    if (busy) return
+    setBusy(true); setMessage(null)
+    try {
+      const { data } = await supabase.auth.getSession()
+      const accessToken = data?.session?.access_token
+      if (!accessToken) throw new Error('ログインを確認できませんでした。入り直してからお試しください。')
+      const res = await fetch(LAB_URL + '/api/timer/link', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code, accessToken }),
+      })
+      const body = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(body.error || 'つなげませんでした。コードを確認してください。')
+      localStorage.setItem(LAB_TOKEN_KEY, body.token)
+      setLinked(true); setCode(''); setMessage({ kind: 'ok', text: '伊東ゼミ Virtual Lab とつながりました。' })
+    } catch (err) {
+      setMessage({ kind: 'error', text: err.message || 'つなげませんでした。' })
+    } finally { setBusy(false) }
+  }
+
+  const unlink = () => {
+    localStorage.removeItem(LAB_TOKEN_KEY)
+    setLinked(false)
+    setMessage({ kind: 'ok', text: 'この端末の連携情報を消しました。ラボ側の解除はラボの画面から行ってください。' })
+  }
+
+  return (
+    <div style={{ background: '#fff', borderRadius: 16, padding: '20px 24px', boxShadow: '0 2px 12px rgba(0,0,0,0.07)' }}>
+      <h2 style={{ fontSize: 15, fontWeight: 700, color: '#444', marginBottom: 4 }}>伊東ゼミ Virtual Lab との連携</h2>
+      <p style={{ fontSize: 12, color: '#aaa', marginBottom: 16 }}>
+        ここで記録した研究時間を、オンライン研究室の記録とつなげます。パスワードのやりとりはありません。
+      </p>
+      {linked ? (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+          <span style={{ fontSize: 13, color: '#34c97e', background: '#f0fdf8', borderRadius: 6, padding: '8px 12px' }}>連携済み</span>
+          <button type="button" onClick={unlink} style={{ fontSize: 13, color: '#888', background: 'none', border: 'none', cursor: 'pointer', textDecoration: 'underline' }}>
+            この端末の連携情報を消す
+          </button>
+        </div>
+      ) : (
+        <form onSubmit={submit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <div>
+            <label style={editLabel}>ラボの画面で出したコード</label>
+            <input
+              type="text" value={code} onChange={e => { setCode(e.target.value); setMessage(null) }}
+              placeholder="ABCD-EFGH" autoComplete="off" required
+              style={{ ...editInput, letterSpacing: '0.12em', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace' }}
+            />
+          </div>
+          <button type="submit" disabled={busy || !code.trim()} style={{
+            padding: '11px 0', border: 'none', borderRadius: 8, background: busy || !code.trim() ? '#ccc' : '#4f7cff',
+            color: '#fff', fontSize: 14, fontWeight: 700, cursor: busy || !code.trim() ? 'not-allowed' : 'pointer',
+          }}>
+            {busy ? 'つないでいます...' : 'つなぐ'}
+          </button>
+        </form>
+      )}
+      {message && (
+        <p style={{
+          fontSize: 13, margin: '12px 0 0', borderRadius: 6, padding: '8px 12px',
+          color: message.kind === 'ok' ? '#34c97e' : '#ee5a24',
+          background: message.kind === 'ok' ? '#f0fdf8' : '#fff5f2',
+        }}>{message.text}</p>
+      )}
+    </div>
   )
 }
 
